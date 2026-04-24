@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+    <title>NTU AI Assistant</title>
+
+```
+<style>
+    body {
+        font-family: Arial;
+        background: #f5f7fb;
+        margin: 0;
+    }
+
+    .container {
+        width: 400px;
+        margin: 40px auto;
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+        padding: 20px;
+    }
+
+    h2 {
+        text-align: center;
+    }
+
+    input {
+        width: 100%;
+        padding: 10px;
+        margin-top: 10px;
+        border-radius: 6px;
+        border: 1px solid #ccc;
+    }
+
+    button {
+        width: 100%;
+        padding: 10px;
+        margin-top: 10px;
+        border: none;
+        border-radius: 6px;
+        background: #4CAF50;
+        color: white;
+        cursor: pointer;
+    }
+
+    #chat-section {
+        display: none;
+    }
+
+    #chat-box {
+        height: 300px;
+        overflow-y: auto;
+        border: 1px solid #ddd;
+        padding: 10px;
+        border-radius: 6px;
+        background: #fafafa;
+    }
+
+    .msg {
+        margin: 8px 0;
+    }
+
+    .user {
+        text-align: right;
+        color: blue;
+    }
+
+    .bot {
+        text-align: left;
+        color: green;
+    }
+
+    .row {
+        display: flex;
+        margin-top: 10px;
+    }
+
+    .row input {
+        flex: 1;
+        margin-right: 5px;
+    }
+
+    .row button {
+        width: 80px;
+    }
+</style>
+```
+
+</head>
+
+<body>
+
+<div class="container">
+
+```
+<!-- LOGIN -->
+<div id="login-section">
+    <h2>Student Login</h2>
+
+    <input id="username" placeholder="NTU Username">
+    <input id="password" type="password" placeholder="Password">
+
+    <button onclick="login()">Login</button>
+
+    <p id="status"></p>
+</div>
+
+<!-- CHAT -->
+<div id="chat-section">
+    <h2>AI Assistant</h2>
+
+    <div id="chat-box"></div>
+
+    <div class="row">
+        <input id="message" placeholder="Type a message...">
+        <button onclick="send()">Send</button>
+    </div>
+
+    <button onclick="logout()">Logout</button>
+</div>
+```
+
+</div>
+
+<script>
+let token = "";
+
+// LOGIN
+async function login() {
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+
+    const res = await fetch("/login", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ username, password })
+    });
+
+    const data = await res.json();
+
+    if (data.success) {
+        token = data.token;
+        localStorage.setItem("token", token);
+
+        document.getElementById("login-section").style.display = "none";
+        document.getElementById("chat-section").style.display = "block";
+
+    } else {
+        document.getElementById("status").innerText = data.error;
+    }
+}
+
+// SEND MESSAGE
+async function send() {
+    const input = document.getElementById("message");
+    const msg = input.value;
+
+    if (!msg) return;
+
+    addMessage("You", msg, "user");
+    input.value = "";
+
+    const res = await fetch("/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            message: msg,
+            token: localStorage.getItem("token")
+        })
+    });
+
+    const data = await res.json();
+
+    // Adjust depending on Foundry response format
+    let reply = data.output_text || data.message || "No response";
+    addMessage("Bot", reply, "bot");
+}
+
+// DISPLAY MESSAGE
+function addMessage(sender, text, cls) {
+    const box = document.getElementById("chat-box");
+
+    const div = document.createElement("div");
+    div.className = "msg " + cls;
+    div.innerHTML = "<b>" + sender + ":</b> " + text;
+
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+}
+
+// LOGOUT
+function logout() {
+    localStorage.removeItem("token");
+    location.reload();
+}
+
+// AUTO LOGIN IF TOKEN EXISTS
+window.onload = () => {
+    const saved = localStorage.getItem("token");
+    if (saved) {
+        token = saved;
+        document.getElementById("login-section").style.display = "none";
+        document.getElementById("chat-section").style.display = "block";
+    }
+};
+</script>
+
+</body>
+</html>
