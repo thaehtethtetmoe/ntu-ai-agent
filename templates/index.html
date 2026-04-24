@@ -124,84 +124,152 @@
 </div>
 
 <script>
-let token = "";
-
-// LOGIN
+// ── Login ──────────────────────────────────────────
 async function login() {
-    const username = document.getElementById("username").value;
-    const password = document.getElementById("password").value;
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value.trim();
+    const statusEl = document.getElementById("status");
 
-    const res = await fetch("/login", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({ username, password })
-    });
+    if (!username || !password) {
+        statusEl.innerText = "Please enter username and password.";
+        return;
+    }
 
-    const data = await res.json();
+    statusEl.innerText = "Logging in...";
 
-    if (data.success) {
-        token = data.token;
-        localStorage.setItem("token", token);
+    try {
+        const res = await fetch("/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password })
+            // credentials included automatically via cookie
+        });
 
-        document.getElementById("login-section").style.display = "none";
-        document.getElementById("chat-section").style.display = "block";
+        const data = await res.json();
 
-    } else {
-        document.getElementById("status").innerText = data.error;
+        if (data.success) {
+            showChat(data.username);  // no token — backend handles it
+        } else {
+            statusEl.innerText = "❌ " + (data.error || "Login failed");
+        }
+
+    } catch (err) {
+        statusEl.innerText = "❌ Network error. Please try again.";
     }
 }
 
-// SEND MESSAGE
+// ── Send Message ───────────────────────────────────
 async function send() {
     const input = document.getElementById("message");
-    const msg = input.value;
-
+    const msg = input.value.trim();
     if (!msg) return;
 
     addMessage("You", msg, "user");
     input.value = "";
 
-    const res = await fetch("/chat", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-            message: msg,
-            token: localStorage.getItem("token")
-        })
-    });
+    const typingId = addTyping();
 
-    const data = await res.json();
+    try {
+        const res = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: msg })
+            // NO token — cookie is sent automatically by browser
+        });
 
-    // Adjust depending on Foundry response format
-    let reply = data.output_text || data.message || "No response";
-    addMessage("Bot", reply, "bot");
+        removeTyping(typingId);
+
+        if (res.status === 401) {
+            const data = await res.json();
+            if (data.expired) {
+                addMessage("Bot", "⚠️ Your session expired. Please log in again.", "bot");
+                setTimeout(showLogin, 2000);
+            }
+            return;
+        }
+
+        const data = await res.json();
+        const reply = data.output_text || data.message || "No response received.";
+        addMessage("Bot", reply, "bot");
+
+    } catch (err) {
+        removeTyping(typingId);
+        addMessage("Bot", "❌ Something went wrong. Please try again.", "bot");
+    }
 }
 
-// DISPLAY MESSAGE
+// ── Logout ─────────────────────────────────────────
+async function logout() {
+    await fetch("/logout", { method: "POST" });
+    // cookie deleted by backend — frontend just shows login
+    showLogin();
+}
+
+// ── Enter key to send ──────────────────────────────
+function handleKey(event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        send();
+    }
+}
+
+// ── UI Helpers ─────────────────────────────────────
+function showChat(username) {
+    document.getElementById("login-section").style.display = "none";
+    document.getElementById("chat-section").style.display = "block";
+    document.getElementById("chat-box").innerHTML = "";
+    addMessage("Bot",
+        `Hi ${username}! 👋 Ask me about your upcoming classes, today's schedule, or this week's events.`,
+        "bot"
+    );
+}
+
+function showLogin() {
+    document.getElementById("chat-section").style.display = "none";
+    document.getElementById("login-section").style.display = "block";
+    document.getElementById("status").innerText = "";
+    document.getElementById("password").value = "";
+}
+
 function addMessage(sender, text, cls) {
     const box = document.getElementById("chat-box");
-
     const div = document.createElement("div");
     div.className = "msg " + cls;
-    div.innerHTML = "<b>" + sender + ":</b> " + text;
-
+    div.innerHTML = `<b>${sender}:</b> ${text}`;
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
 }
 
-// LOGOUT
-function logout() {
-    localStorage.removeItem("token");
-    location.reload();
+let typingCounter = 0;
+function addTyping() {
+    const id = "typing-" + (++typingCounter);
+    const box = document.getElementById("chat-box");
+    const div = document.createElement("div");
+    div.className = "msg bot";
+    div.id = id;
+    div.innerHTML = "<b>Bot:</b> <i>Typing...</i>";
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+    return id;
 }
 
-// AUTO LOGIN IF TOKEN EXISTS
-window.onload = () => {
-    const saved = localStorage.getItem("token");
-    if (saved) {
-        token = saved;
-        document.getElementById("login-section").style.display = "none";
-        document.getElementById("chat-section").style.display = "block";
+function removeTyping(id) {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+}
+
+// ── Check session on page load ─────────────────────
+window.onload = async () => {
+    try {
+        const res = await fetch("/me");  // backend checks cookie
+        const data = await res.json();
+        if (data.logged_in) {
+            showChat(data.username);     // already logged in
+        } else {
+            showLogin();
+        }
+    } catch {
+        showLogin();
     }
 };
 </script>
